@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة صاحب المنصة</title>
+<style>
+body{font-family:Tahoma,Arial,sans-serif;background:#0e0b16;color:#fff;margin:0 auto;padding:16px;max-width:560px}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #43385c;background:#1a1526;color:#fff}
+button{background:#9b1c2e;cursor:pointer}.card{background:#171221;border-radius:14px;padding:12px;margin:12px 0}[hidden]{display:none}
+</style>
+<h2>لوحة صاحب المنصة</h2>
+<div id="login" class="card"><input id="email" type="email" placeholder="الإيميل"><input id="pass" type="password" placeholder="كلمة السر"><button id="in">دخول</button></div>
+<p id="msg" role="alert"></p>
+<div id="app" hidden>
+ <div class="card"><b>إضافة محل</b><input id="name" placeholder="اسم المحل"><input id="slug" placeholder="اسم الرابط بالإنجليزي (مثال: redcard)" dir="ltr"><label>الاشتراك لحد<input id="until" type="date"></label><button id="add">إضافة</button></div>
+ <div id="list"></div>
+</div>
+<script>
+const URL_='https://fwomectjhlgaquvcayxy.supabase.co', KEY='sb_publishable_ZnTTI0fIvpJrE3CWm7r6RQ_Rfq1DxK9';
+const $=id=>document.getElementById(id); let token='';
+const say=t=>$('msg').textContent=t;
+async function api(path,method='GET',body){
+  const r=await fetch(URL_+path,{method,headers:{apikey:KEY,'Content-Type':'application/json',Prefer:'return=representation',...(token&&{Authorization:'Bearer '+token})},body:body&&JSON.stringify(body)});
+  const x=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error(r.status===401?'الجلسة انتهت، حدّث الصفحة وادخل تاني':(x&&(x.message||x.msg||x.error_description))||'خطأ '+r.status);
+  return x;
+}
+const run=f=>async()=>{say('');try{await f()}catch(e){say(e.message)}};
+function el(tag,text,parent,click){const e=document.createElement(tag);e.textContent=text;parent.appendChild(e);if(click)e.onclick=run(click);return e}
+async function load(){
+  const shops=await api('/rest/v1/shops?select=*&order=name');
+  $('list').textContent='';
+  for(const s of shops){
+    const c=el('div','',$('list'));c.className='card';
+    el('b',s.name+' ('+s.slug+')',c);
+    el('p',(s.active?'✅ شغال':'⛔ موقوف')+' — الاشتراك لحد '+s.paid_until,c);
+    const patch=async b=>{await api('/rest/v1/shops?id=eq.'+s.id,'PATCH',b);await load()};
+    el('button',s.active?'إيقاف':'تشغيل',c,()=>patch({active:!s.active}));
+    el('button','مد الاشتراك شهر',c,()=>{const d=new Date(Math.max(Date.parse(s.paid_until),Date.now()));d.setUTCMonth(d.getUTCMonth()+1);return patch({paid_until:d.toISOString().slice(0,10)})});
+    const mail=el('input','',c);mail.type='email';mail.placeholder='إيميل صاحب المحل';
+    el('button','ربط صاحب المحل',c,async()=>{await api('/rest/v1/rpc/add_owner','POST',{p_shop:s.id,p_email:mail.value.trim()});say('اتربط ✓')});
+  }
+  if(!shops.length)el('p','لسه مفيش محلات.',$('list'));
+}
+$('in').onclick=run(async()=>{
+  token=(await api('/auth/v1/token?grant_type=password','POST',{email:$('email').value.trim(),password:$('pass').value})).access_token;
+  const me=await api('/rest/v1/rpc/am_platform','POST',{});
+  if(!me){token='';throw new Error('الحساب ده مش صاحب المنصة')}
+  $('login').hidden=true;$('app').hidden=false;await load();
+});
+$('add').onclick=run(async()=>{
+  const name=$('name').value.trim(),slug=$('slug').value.trim().toLowerCase(),paid_until=$('until').value;
+  if(!name||!/^[a-z0-9-]+$/.test(slug)||!paid_until)throw new Error('اكتب الاسم، واسم رابط بحروف إنجليزي، وتاريخ الاشتراك');
+  const [shop]=await api('/rest/v1/shops','POST',{name,slug,paid_until});
+  await api('/rest/v1/branches','POST',{shop_id:shop.id,name:'الفرع الرئيسي'});
+  $('name').value=$('slug').value='';await load();
+});
+</script></html>
